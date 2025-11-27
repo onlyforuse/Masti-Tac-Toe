@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEON NEXUS: Ultimate Tic Tac Toe</title>
+    
+    <!-- Google Fonts: Futuristic -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+
+    <!-- Firebase SDK (Compat Version) -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+    <style>
+        /* --- 1. CORE VARIABLES & THEME --- */
+        :root {
+            --primary: #00f3ff;   /* Cyan */
+            --secondary: #bc13fe; /* Purple */
+            --accent: #ffee00;    /* Yellow */
+            --danger: #ff2a2a;    /* Red */
+            --bg-dark: #050510;
+            --panel-bg: rgba(10, 10, 25, 0.75);
+            --border: rgba(0, 243, 255, 0.4);
+            --glass: blur(10px);
+            --font-main: 'Rajdhani', sans-serif;
+            --font-head: 'Orbitron', sans-serif;
+            --font-mono: 'Share Tech Mono', monospace;
+        }
+
+        [data-theme="crimson"] { --primary: #ff0055; --secondary: #ffd700; --border: rgba(255, 0, 85, 0.4); }
+        [data-theme="emerald"] { --primary: #00ff6a; --secondary: #00ccff; --border: rgba(0, 255, 106, 0.4); }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+        
+        body {
+            margin: 0; height: 100vh; overflow: hidden;
+            background-color: var(--bg-dark);
+            color: #fff; font-family: var(--font-main);
+            display: flex; flex-direction: column;
+        }
+
+        /* --- 2. BACKGROUND ANIMATIONS (Canvas covers this, but CSS fallback) --- */
+        #bg-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; }
+        .scanlines {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999;
+            background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1));
+            background-size: 100% 4px;
+            animation: scrollLines 10s linear infinite;
+            opacity: 0.6;
+        }
+        
+        /* --- 3. UI LAYOUT & HELPERS --- */
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            padding: 20px; transition: opacity 0.5s ease; opacity: 0; z-index: 10;
+        }
+        .screen.active { display: flex; opacity: 1; }
+        
+        .panel {
+            background: var(--panel-bg); border: 1px solid var(--primary);
+            box-shadow: 0 0 15px rgba(0, 243, 255, 0.15), inset 0 0 20px rgba(0, 0, 0, 0.5);
+            backdrop-filter: var(--glass); padding: 30px; border-radius: 4px;
+            width: 100%; max-width: 450px; text-align: center; position: relative;
+            clip-path: polygon(5% 0, 100% 0, 100% 90%, 95% 100%, 0 100%, 0 10%);
+        }
+
+        /* Typography */
+        h1 { font-family: var(--font-head); font-size: 2.5rem; text-transform: uppercase; margin: 0 0 10px; color: var(--primary); text-shadow: 0 0 10px var(--primary); letter-spacing: 3px; }
+        h2 { font-family: var(--font-head); font-size: 1.5rem; margin-bottom: 20px; color: #fff; }
+        .sub-text { font-family: var(--font-mono); color: var(--primary); opacity: 0.8; font-size: 0.9rem; margin-bottom: 20px; }
+
+        /* Inputs & Buttons */
+        .input-group { margin-bottom: 20px; text-align: left; }
+        label { display: block; font-family: var(--font-mono); font-size: 0.8rem; color: var(--secondary); margin-bottom: 5px; }
+        input[type="text"] {
+            width: 100%; background: rgba(0,0,0,0.6); border: 1px solid var(--border); color: var(--primary);
+            padding: 12px; font-family: var(--font-head); font-size: 1.1rem; outline: none; transition: 0.3s;
+            text-align: center; letter-spacing: 1px;
+        }
+        input:focus { border-color: var(--secondary); box-shadow: 0 0 15px var(--secondary); }
+
+        .btn {
+            background: rgba(0, 243, 255, 0.1); border: 2px solid var(--primary); color: var(--primary);
+            padding: 15px 30px; font-family: var(--font-head); font-size: 1.1rem; cursor: pointer;
+            width: 100%; text-transform: uppercase; letter-spacing: 2px; transition: 0.3s;
+            position: relative; overflow: hidden; margin-top: 10px; font-weight: 700;
+        }
+        .btn:hover { background: var(--primary); color: #000; box-shadow: 0 0 25px var(--primary); }
+        .btn:active { transform: scale(0.98); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(1); }
+        .btn-secondary { border-color: var(--secondary); color: var(--secondary); background: rgba(188, 19, 254, 0.1); }
+        .btn-secondary:hover { background: var(--secondary); color: #fff; box-shadow: 0 0 25px var(--secondary); }
+        .btn-danger { border-color: var(--danger); color: var(--danger); background: rgba(255, 42, 42, 0.1); }
+        .btn-danger:hover { background: var(--danger); color: #fff; box-shadow: 0 0 25px var(--danger); }
+
+        /* --- 4. GAME BOARD --- */
+        .game-wrapper { width: 100%; max-width: 400px; }
+        .scoreboard { display: flex; justify-content: space-between; margin-bottom: 15px; align-items: flex-end; }
+        .player-card { text-align: center; transition: 0.3s; opacity: 0.6; position: relative; }
+        .player-card.active { opacity: 1; transform: scale(1.1); text-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        .avatar { width: 60px; height: 60px; border-radius: 10px; border: 2px solid var(--border); background: #000; padding: 5px; }
+        .score { font-family: var(--font-mono); font-size: 1.5rem; font-weight: bold; }
+        
+        .board-container { position: relative; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,0.4); margin-bottom: 15px; }
+        .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .cell {
+            aspect-ratio: 1; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1);
+            display: flex; align-items: center; justify-content: center; font-size: 3.5rem;
+            font-family: var(--font-head); cursor: pointer; transition: 0.2s; position: relative;
+        }
+        .cell:hover:not(.taken) { background: rgba(255,255,255,0.08); box-shadow: inset 0 0 10px var(--primary); }
+        .cell.taken { cursor: default; }
+        .cell.X { color: var(--secondary); text-shadow: 0 0 15px var(--secondary); }
+        .cell.O { color: var(--primary); text-shadow: 0 0 15px var(--primary); }
+        
+        /* Win Line Animation */
+        .cell.win { animation: winPulse 0.8s infinite alternate; background: rgba(255,255,255,0.15); border-color: #fff; }
+        @keyframes winPulse { from { opacity: 1; box-shadow: 0 0 10px var(--accent); } to { opacity: 0.6; box-shadow: 0 0 30px var(--accent); } }
+
+        /* Turn Timer Bar */
+        .timer-bar-wrap { width: 100%; height: 4px; background: #222; margin-bottom: 20px; border-radius: 2px; overflow: hidden; }
+        .timer-bar { height: 100%; background: var(--accent); width: 0%; transition: width 1s linear; box-shadow: 0 0 10px var(--accent); }
+
+        /* --- 5. CHAT SYSTEM --- */
+        .chat-panel {
+            background: rgba(0,0,0,0.8); border: 1px solid var(--border); border-radius: 8px;
+            height: 180px; display: flex; flex-direction: column; overflow: hidden;
+        }
+        .chat-feed { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 0.85rem; }
+        .chat-feed::-webkit-scrollbar { width: 5px; }
+        .chat-feed::-webkit-scrollbar-thumb { background: var(--primary); }
+        
+        .chat-msg { max-width: 80%; padding: 6px 10px; border-radius: 6px; word-wrap: break-word; animation: slideIn 0.2s; position: relative; }
+        .chat-msg.me { align-self: flex-end; background: rgba(0, 243, 255, 0.2); border-right: 3px solid var(--primary); color: #fff; text-align: right; }
+        .chat-msg.opp { align-self: flex-start; background: rgba(188, 19, 254, 0.2); border-left: 3px solid var(--secondary); color: #fff; }
+        .chat-timestamp { font-size: 0.6rem; opacity: 0.6; margin-top: 2px; font-family: var(--font-mono); }
+        
+        .typing-indicator { font-size: 0.7rem; color: var(--accent); padding: 0 10px; height: 15px; font-style: italic; opacity: 0; transition: opacity 0.3s; }
+        .typing-indicator.visible { opacity: 1; }
+
+        .chat-controls { display: flex; border-top: 1px solid rgba(255,255,255,0.1); padding: 5px; background: rgba(0,0,0,0.3); }
+        .chat-input { flex: 1; background: transparent; border: none; color: white; padding: 8px; font-family: var(--font-main); outline: none; }
+        .chat-emoji-btn { background: transparent; border: none; font-size: 1.2rem; cursor: pointer; padding: 0 8px; transition: 0.2s; }
+        .chat-emoji-btn:hover { transform: scale(1.2); }
+        .chat-send-btn { background: var(--primary); border: none; color: #000; font-weight: bold; padding: 0 12px; cursor: pointer; clip-path: polygon(10% 0, 100% 0, 100% 100%, 0% 100%); }
+
+        /* --- 6. SETTINGS & MODALS --- */
+        .modal-overlay { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index: 100; display: flex; align-items:center; justify-content:center; backdrop-filter: blur(5px); }
+        .hidden { display: none !important; }
+        .settings-icon { position: absolute; top: 15px; right: 15px; font-size: 1.5rem; color: var(--primary); cursor: pointer; z-index: 20; transition: 0.3s; }
+        .settings-icon:hover { transform: rotate(90deg); color: #fff; }
+
+        .theme-grid { display: flex; gap: 10px; justify-content: center; margin-top: 10px; }
+        .theme-dot { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid #fff; }
+
+        /* Toast */
+        #toast-container { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 1000; width: 90%; max-width: 400px; text-align: center; }
+        .toast { background: rgba(20,20,20,0.95); border: 1px solid var(--primary); padding: 12px; border-radius: 4px; margin-top: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); animation: fadeUp 0.3s; color: var(--primary); font-family: var(--font-mono); }
+        
+        /* Loading Spinner */
+        .spinner { width: 50px; height: 50px; border: 4px solid rgba(0,0,0,0.1); border-left-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 20px auto; }
+
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+        @keyframes scrollLines { 0% { background-position: 0 0; } 100% { background-position: 0 100%; } }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+    </style>
+</head>
+<body>
+
+    <!-- Background Canvas for Particles -->
+    <canvas id="bg-canvas"></canvas>
+    <div class="scanlines"></div>
+
+    <!-- Top Controls -->
+    <div class="settings-icon" onclick="toggleSettings()">⚙</div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toast-container"></div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="modal-settings" class="modal-overlay hidden">
+        <div class="panel">
+            <h2>SYSTEM CONFIG</h2>
+            <div class="input-group" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:10px;">
+                <label>AUDIO FX</label>
+                <button class="btn-secondary" style="width:auto; padding:5px 15px;" id="btnToggleSound" onclick="toggleSound()">ON</button>
+            </div>
+            <div class="input-group" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:10px;">
+                <label>HAPTICS</label>
+                <button class="btn-secondary" style="width:auto; padding:5px 15px;" id="btnToggleVibe" onclick="toggleVibration()">ON</button>
+            </div>
+            <div class="input-group">
+                <label>INTERFACE THEME</label>
+                <div class="theme-grid">
+                    <div class="theme-dot" style="background:#00f3ff" onclick="setTheme('cyan')"></div>
+                    <div class="theme-dot" style="background:#ff0055" onclick="setTheme('crimson')"></div>
+                    <div class="theme-dot" style="background:#00ff6a" onclick="setTheme('emerald')"></div>
+                </div>
+            </div>
+            <button class="btn" onclick="document.getElementById('modal-settings').classList.add('hidden')">CLOSE</button>
+        </div>
+    </div>
+
+    <!-- 1. LANDING SCREEN -->
+    <div id="screen-landing" class="screen active">
+        <div class="panel">
+            <h1>NEON NEXUS</h1>
+            <p class="sub-text">SECURE MULTIPLAYER LINK v3.0</p>
+            
+            <div class="input-group">
+                <label>OPERATIVE CODENAME</label>
+                <input type="text" id="usernameInput" placeholder="ENTER ID" maxlength="12">
+            </div>
+
+            <div class="input-group">
+                <label>SELECT AVATAR</label>
+                <div style="display:flex; justify-content:center; gap:10px; margin-top:5px;">
+                    <img src="https://api.dicebear.com/7.x/bottts/svg?seed=1" class="avatar" onclick="selectAvatar(this, 1)">
+                    <img src="https://api.dicebear.com/7.x/bottts/svg?seed=2" class="avatar" onclick="selectAvatar(this, 2)">
+                    <img src="https://api.dicebear.com/7.x/bottts/svg?seed=3" class="avatar" onclick="selectAvatar(this, 3)">
+                    <img src="https://api.dicebear.com/7.x/bottts/svg?seed=4" class="avatar" onclick="selectAvatar(this, 4)">
+                </div>
+            </div>
+
+            <button class="btn" id="btnConnect" onclick="initiateConnection()">ESTABLISH UPLINK</button>
+            <p id="connection-status" style="font-size:0.7rem; color:#666; margin-top:15px;">WAITING FOR NETWORK...</p>
+        </div>
+    </div>
+
+    <!-- 2. SEARCH SCREEN -->
+    <div id="screen-search" class="screen">
+        <div class="panel">
+            <h2>SCANNING NETWORK</h2>
+            <div class="spinner"></div>
+            <p class="sub-text" id="search-status-text">LOCATING OPPONENT SIGNALS...</p>
+            <div style="font-family:var(--font-mono); font-size:2rem; margin:20px 0;" id="search-timer">00:00</div>
+            <button class="btn btn-danger" onclick="cancelMatchmaking()">ABORT SEQUENCE</button>
+        </div>
+    </div>
+
+    <!-- 3. GAME SCREEN -->
+    <div id="screen-game" class="screen">
+        <div class="game-wrapper">
+            <!-- HUD -->
+            <div class="scoreboard">
+                <div class="player-card" id="p1-card">
+                    <img id="p1-img" src="" class="avatar">
+                    <div style="font-size:0.8rem; margin-top:5px;">YOU</div>
+                    <div class="score" id="p1-score">0</div>
+                    <div style="font-size:1.2rem; font-weight:bold; color:var(--secondary);">X</div>
+                </div>
+                
+                <div style="text-align:center;">
+                    <div class="sub-text" style="margin-bottom:5px;">VS</div>
+                    <div id="turn-badge" style="background:var(--accent); color:#000; padding:2px 8px; font-size:0.7rem; font-weight:bold; border-radius:4px;">STARTING</div>
+                </div>
+
+                <div class="player-card" id="p2-card">
+                    <img id="p2-img" src="" class="avatar">
+                    <div style="font-size:0.8rem; margin-top:5px;" id="p2-name">ENEMY</div>
+                    <div class="score" id="p2-score">0</div>
+                    <div style="font-size:1.2rem; font-weight:bold; color:var(--primary);">O</div>
+                </div>
+            </div>
+
+            <!-- TIMER BAR -->
+            <div class="timer-bar-wrap"><div class="timer-bar" id="turnTimerBar"></div></div>
+
+            <!-- BOARD -->
+            <div class="board-container">
+                <div class="board" id="gameBoard">
+                    <!-- Cells injected via JS -->
+                </div>
+            </div>
+
+            <!-- CHAT -->
+            <div class="chat-panel">
+                <div class="chat-feed" id="chatFeed">
+                    <div style="text-align:center; color:#666; font-size:0.7rem;">-- ENCRYPTED CHANNEL OPEN --</div>
+                </div>
+                <div class="typing-indicator" id="typingInd">Enemy is typing...</div>
+                <div class="chat-controls">
+                    <button class="chat-emoji-btn" onclick="sendEmoji('👍')">👍</button>
+                    <button class="chat-emoji-btn" onclick="sendEmoji('😂')">😂</button>
+                    <button class="chat-emoji-btn" onclick="sendEmoji('😡')">😡</button>
+                    <button class="chat-emoji-btn" onclick="sendEmoji('🤖')">🤖</button>
+                    <input type="text" class="chat-input" id="chatInput" placeholder="Send message..." maxlength="40">
+                    <button class="chat-send-btn" onclick="sendMessage()">SEND</button>
+                </div>
+            </div>
+
+            <button class="btn-secondary" style="margin-top:15px; padding:10px;" onclick="confirmLeave()">DISCONNECT</button>
+        </div>
+    </div>
+
+    <!-- 4. RESULT OVERLAY -->
+    <div id="modal-result" class="modal-overlay hidden">
+        <div class="panel">
+            <h1 id="result-title">VICTORY</h1>
+            <p class="sub-text" id="result-reason">OPPONENT ELIMINATED</p>
+            <div style="display:flex; gap:10px;">
+                <button class="btn" id="btnRematch" onclick="requestRematch()">REMATCH</button>
+                <button class="btn btn-secondary" onclick="location.reload()">MAIN MENU</button>
+            </div>
+            <p id="rematch-status" style="font-size:0.8rem; margin-top:10px; height:1rem; color:var(--accent);"></p>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script>
+        /** 
+         * 1. FIREBASE CONFIGURATION
+         * Replace this object with your own from Firebase Console for Production.
+         */
+        const firebaseConfig = {
+            apiKey: "AIzaSyCmmHdNzENazQMSQANI_I04PHC5ig9_9mQ",
+            authDomain: "masti-tac-toe.firebaseapp.com",
+            databaseURL: "https://masti-tac-toe-default-rtdb.firebaseio.com",
+            projectId: "masti-tac-toe",
+            storageBucket: "masti-tac-toe.firebasestorage.app",
+            messagingSenderId: "857573049428",
+            appId: "1:857573049428:web:05d80698cb0e50577f59c1"
+        };
+
+        // --- GLOBAL STATE ---
+        let app, db, auth;
+        let currentUser = null;
+        let currentMatchId = null;
+        let mySymbol = "";
+        let isSoundOn = true;
+        let isVibeOn = true;
+        let selectedAvatarUrl = "https://api.dicebear.com/7.x/bottts/svg?seed=1";
+        
+        // References
+        let matchRef = null;
+        let queueRef = null;
+        let queueListener = null;
+        let typingTimeout = null;
+
+        // --- 2. AUDIO ENGINE (Web Audio API - No Assets) ---
+        const AudioEngine = {
+            ctx: new (window.AudioContext || window.webkitAudioContext)(),
+            play(type) {
+                if (!isSoundOn) return;
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                const now = this.ctx.currentTime;
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                switch (type) {
+                    case 'hover':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(400, now);
+                        gain.gain.setValueAtTime(0.02, now);
+                        gain.gain.linearRampToValueAtTime(0, now + 0.05);
+                        osc.start(now); osc.stop(now + 0.05);
+                        break;
+                    case 'click':
+                        osc.type = 'square';
+                        osc.frequency.setValueAtTime(800, now);
+                        osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                        gain.gain.setValueAtTime(0.05, now);
+                        gain.gain.linearRampToValueAtTime(0, now + 0.1);
+                        osc.start(now); osc.stop(now + 0.1);
+                        break;
+                    case 'msg':
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(600, now);
+                        osc.frequency.linearRampToValueAtTime(900, now + 0.1);
+                        gain.gain.setValueAtTime(0.03, now);
+                        gain.gain.linearRampToValueAtTime(0, now + 0.2);
+                        osc.start(now); osc.stop(now + 0.2);
+                        break;
+                    case 'win':
+                        osc.type = 'triangle';
+                        // Arpeggio
+                        [0, 0.1, 0.2].forEach((t, i) => {
+                            const o = this.ctx.createOscillator();
+                            const g = this.ctx.createGain();
+                            o.connect(g); g.connect(this.ctx.destination);
+                            o.frequency.value = 440 * (i+1);
+                            g.gain.setValueAtTime(0.1, now + t);
+                            g.gain.linearRampToValueAtTime(0, now + t + 0.3);
+                            o.start(now + t); o.stop(now + t + 0.3);
+                        });
+                        break;
+                    case 'lose':
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(150, now);
+                        osc.frequency.linearRampToValueAtTime(50, now + 0.5);
+                        gain.gain.setValueAtTime(0.1, now);
+                        gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                        osc.start(now); osc.stop(now + 0.5);
+                        break;
+                }
+            }
+        };
+
+        function vibrate(pattern) {
+            if (isVibeOn && navigator.vibrate) navigator.vibrate(pattern);
+        }
+
+        // --- 3. INITIALIZATION ---
+        window.addEventListener('DOMContentLoaded', () => {
+            // Setup Canvas
+            initParticles();
+            
+            // Setup Sound
+            document.querySelectorAll('button').forEach(b => {
+                b.addEventListener('mouseenter', () => AudioEngine.play('hover'));
+                b.addEventListener('click', () => AudioEngine.play('click'));
+            });
+
+            // Initialize Firebase
+            try {
+                app = firebase.initializeApp(firebaseConfig);
+                auth = firebase.auth();
+                db = firebase.database();
+                
+                // Monitor Connection
+                db.ref(".info/connected").on("value", snap => {
+                    const status = document.getElementById('connection-status');
+                    if (snap.val()) {
+                        status.innerText = "SERVER: ONLINE | LATENCY: LOW";
+                        status.style.color = "#00ff6a";
+                    } else {
+                        status.innerText = "SERVER: OFFLINE | RECONNECTING...";
+                        status.style.color = "red";
+                    }
+                });
+
+            } catch (e) {
+                showToast("CRITICAL ERROR: Firebase Config Invalid");
+                console.error(e);
+            }
+
+            // Input Logic
+            document.getElementById('usernameInput').value = "Agent-" + Math.floor(Math.random()*1000);
+            
+            // Chat Input Logic
+            const chatIn = document.getElementById('chatInput');
+            chatIn.addEventListener('keydown', (e) => {
+                if(e.key === 'Enter') sendMessage();
+                reportTyping();
+            });
+        });
+
+        // --- 4. MATCHMAKING SYSTEM ---
+        async function initiateConnection() {
+            const btn = document.getElementById('btnConnect');
+            const name = document.getElementById('usernameInput').value.trim();
+            if(!name) return showToast("ERROR: Identity Required");
+
+            btn.disabled = true;
+            btn.innerText = "AUTHENTICATING...";
+
+            try {
+                // Anonymous Auth
+                if (!auth.currentUser) await auth.signInAnonymously();
+                currentUser = auth.currentUser;
+                
+                startQueue(name);
+            } catch (e) {
+                showToast("Auth Failed: " + e.message);
+                btn.disabled = false;
+            }
+        }
+
+        function startQueue(name) {
+            switchScreen('screen-search');
+            
+            const myData = {
+                uid: currentUser.uid,
+                name: name,
+                avatar: selectedAvatarUrl,
+                timestamp: firebase.database.ServerValue.TIMESTAMP
+            };
+
+            // Add to Queue
+            queueRef = db.ref(`queue/${currentUser.uid}`);
+            queueRef.set(myData);
+            queueRef.onDisconnect().remove();
+
+            // Start Timer UI
+            let seconds = 0;
+            const timerEl = document.getElementById('search-timer');
+            const timerInt = setInterval(() => {
+                seconds++;
+                timerEl.innerText = `00:${seconds < 10 ? '0'+seconds : seconds}`;
+                // Timeout Warning
+                if(seconds > 45) {
+                    document.getElementById('search-status-text').innerText = "NETWORK CONGESTED. PLEASE WAIT...";
+                }
+            }, 1000);
+
+            // Listener: Am I matched?
+            queueRef.on('value', snap => {
+                const val = snap.val();
+                if (val && val.matchId) {
+                    clearInterval(timerInt);
+                    queueRef.off();
+                    queueRef.remove();
+                    joinMatch(val.matchId);
+                }
+            });
+
+            // Host Logic: Look for opponent
+            queueListener = db.ref('queue').orderByChild('timestamp').limitToFirst(2);
+            queueListener.on('value', snap => {
+                const players = [];
+                snap.forEach(c => players.push(c.val()));
+
+                if (players.length >= 2) {
+                    const host = players[0];
+                    const client = players[1];
+                    
+                    if (host.uid === currentUser.uid) {
+                        createMatch(host, client);
+                    }
+                }
+            });
+        }
+
+        function createMatch(p1, p2) {
+            // Stop listening
+            db.ref('queue').off();
+            
+            const matchId = db.ref('matches').push().key;
+            const p1X = Math.random() > 0.5; // Randomize start
+
+            const payload = {
+                status: 'active',
+                turn: p1X ? p1.uid : p2.uid,
+                lastMoveTime: firebase.database.ServerValue.TIMESTAMP,
+                board: ["","","","","","","","",""],
+                players: {
+                    [p1.uid]: { name: p1.name, avatar: p1.avatar, symbol: p1X ? 'X' : 'O', score: 0 },
+                    [p2.uid]: { name: p2.name, avatar: p2.avatar, symbol: p1X ? 'O' : 'X', score: 0 }
+                },
+                chat: {}
+            };
+
+            const updates = {};
+            updates[`matches/${matchId}`] = payload;
+            updates[`queue/${p1.uid}/matchId`] = matchId;
+            updates[`queue/${p2.uid}/matchId`] = matchId;
+
+            db.ref().update(updates);
+        }
+
+        function cancelMatchmaking() {
+            if(queueRef) queueRef.remove();
+            if(queueListener) db.ref('queue').off();
+            location.reload();
+        }
+
+        // --- 5. GAMEPLAY LOGIC ---
+        function joinMatch(id) {
+            currentMatchId = id;
+            switchScreen('screen-game');
+            setupBoard();
+            
+            matchRef = db.ref(`matches/${id}`);
+            
+            // Disconnect Handler
+            matchRef.child('status').onDisconnect().set('finished');
+            
+            // Sync Game State
+            matchRef.on('value', renderGame);
+
+            // Sync Chat
+            matchRef.child('chat').limitToLast(20).on('child_added', renderChat);
+            
+            // Sync Typing
+            matchRef.child('typing').on('value', renderTyping);
+        }
+
+        function renderGame(snap) {
+            const data = snap.val();
+            if(!data) return; 
+
+            // 1. Player Data
+            const myData = data.players[currentUser.uid];
+            const oppId = Object.keys(data.players).find(k => k !== currentUser.uid);
+            const oppData = data.players[oppId];
+            
+            mySymbol = myData.symbol;
+
+            // Update HUD
+            document.getElementById('p1-img').src = myData.avatar;
+            document.getElementById('p1-score').innerText = myData.score;
+            document.getElementById('p2-img').src = oppData.avatar;
+            document.getElementById('p2-name').innerText = oppData.name;
+            document.getElementById('p2-score').innerText = oppData.score;
+
+            // Turn Handling
+            const isMyTurn = data.turn === currentUser.uid;
+            const turnBadge = document.getElementById('turn-badge');
+            
+            if(data.status === 'active') {
+                turnBadge.innerText = isMyTurn ? "YOUR MOVE" : "OPPONENT'S MOVE";
+                turnBadge.style.background = isMyTurn ? "var(--accent)" : "#555";
+                turnBadge.style.color = isMyTurn ? "#000" : "#fff";
+                
+                document.getElementById('p1-card').className = isMyTurn ? 'player-card active' : 'player-card';
+                document.getElementById('p2-card').className = isMyTurn ? 'player-card' : 'player-card active';
+                
+                // Animation for turn timer (Simulation)
+                document.getElementById('turnTimerBar').style.width = isMyTurn ? '100%' : '0%';
+                if(isMyTurn) vibrate(50);
+            }
+
+            // Board Rendering
+            const cells = document.querySelectorAll('.cell');
+            data.board.forEach((val, i) => {
+                cells[i].className = `cell ${val} ${val ? 'taken' : ''}`;
+                cells[i].innerText = val;
+                // Check if this cell is part of winning line (needs win array from logic)
+                if(data.winCombo && data.winCombo.includes(i)) cells[i].classList.add('win');
+            });
+
+            // Game End
+            if(data.status === 'finished') {
+                handleGameOver(data.result);
+            }
+        }
+
+        function makeMove(index) {
+            if(!currentMatchId) return;
+            
+            matchRef.transaction(game => {
+                if(!game || game.status !== 'active') return;
+                if(game.turn !== currentUser.uid) return;
+                if(game.board[index] !== "") return;
+
+                game.board[index] = mySymbol;
+                game.lastMoveTime = firebase.database.ServerValue.TIMESTAMP;
+                
+                // Check Win
+                const combo = checkWin(game.board);
+                if(combo) {
+                    game.status = 'finished';
+                    game.winCombo = combo;
+                    game.result = { winner: currentUser.uid, reason: 'win' };
+                    game.players[currentUser.uid].score++;
+                } else if(!game.board.includes("")) {
+                    game.status = 'finished';
+                    game.result = { winner: null, reason: 'draw' };
+                } else {
+                    // Switch Turn
+                    const pIds = Object.keys(game.players);
+                    game.turn = pIds.find(id => id !== currentUser.uid);
+                }
+                return game;
+            }, (error, committed) => {
+                if(committed) AudioEngine.play('click');
+            });
+        }
+
+        function checkWin(b) {
+            const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+            for(let c of lines) {
+                if(b[c[0]] && b[c[0]] === b[c[1]] && b[c[0]] === b[c[2]]) return c;
+            }
+            return null;
+        }
+
+        function handleGameOver(res) {
+            const modal = document.getElementById('modal-result');
+            const title = document.getElementById('result-title');
+            const reason = document.getElementById('result-reason');
+            
+            setTimeout(() => {
+                modal.classList.remove('hidden');
+                document.getElementById('rematch-status').innerText = "";
+                document.getElementById('btnRematch').disabled = false;
+
+                if (res.reason === 'left') {
+                    title.innerText = "VICTORY";
+                    reason.innerText = "ENEMY DISCONNECTED";
+                    title.style.color = "var(--primary)";
+                    AudioEngine.play('win');
+                } else if (res.winner === currentUser.uid) {
+                    title.innerText = "VICTORY";
+                    reason.innerText = "SUPERIOR TACTICS";
+                    title.style.color = "var(--primary)";
+                    AudioEngine.play('win');
+                } else if (res.winner === null) {
+                    title.innerText = "DRAW";
+                    reason.innerText = "EQUAL FORCE DETECTED";
+                    title.style.color = "#fff";
+                } else {
+                    title.innerText = "DEFEAT";
+                    reason.innerText = "SYSTEM COMPROMISED";
+                    title.style.color = "var(--danger)";
+                    AudioEngine.play('lose');
+                    vibrate([100, 50, 100]);
+                }
+
+                // Listen for Rematch
+                matchRef.child('rematch').on('value', snap => {
+                    const reqs = snap.val() || {};
+                    const count = Object.keys(reqs).length;
+                    
+                    if(count === 1) {
+                        const isMe = reqs[currentUser.uid];
+                        document.getElementById('rematch-status').innerText = isMe ? "WAITING FOR OPPONENT..." : "OPPONENT WANTS REMATCH!";
+                    } else if (count === 2) {
+                        restartGame();
+                    }
+                });
+            }, 600);
+        }
+
+        function requestRematch() {
+            document.getElementById('btnRematch').disabled = true;
+            matchRef.child(`rematch/${currentUser.uid}`).set(true);
+        }
+
+        function restartGame() {
+            // Only one client triggers the transaction to reset
+            matchRef.transaction(game => {
+                if(!game || game.status === 'active') return; // Already restarted
+                
+                game.status = 'active';
+                game.board = ["","","","","","","","",""];
+                game.result = null;
+                game.winCombo = null;
+                game.rematch = null;
+                // Random turn
+                const ids = Object.keys(game.players);
+                game.turn = ids[Math.floor(Math.random()*2)];
+                return game;
+            });
+            document.getElementById('modal-result').classList.add('hidden');
+        }
+
+        function confirmLeave() {
+            if(confirm("Abort Mission? You will lose progress.")) {
+                if(matchRef) matchRef.update({status:'finished', result:{winner:'opponent', reason:'left'}});
+                location.reload();
+            }
+        }
+
+        // --- 6. CHAT & TYPING ---
+        function renderChat(snap) {
+            const msg = snap.val();
+            const div = document.createElement('div');
+            const isMe = msg.uid === currentUser.uid;
+            div.className = `chat-msg ${isMe ? 'me' : 'opp'}`;
+            div.innerHTML = `
+                <div>${msg.text}</div>
+                <div class="chat-timestamp">${new Date(msg.ts).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</div>
+            `;
+            const feed = document.getElementById('chatFeed');
+            feed.appendChild(div);
+            feed.scrollTop = feed.scrollHeight;
+            if(!isMe) AudioEngine.play('msg');
+        }
+
+        function sendMessage() {
+            const inp = document.getElementById('chatInput');
+            const txt = inp.value.trim();
+            if(!txt || !currentMatchId) return;
+
+            db.ref(`matches/${currentMatchId}/chat`).push({
+                uid: currentUser.uid,
+                text: txt, // In production, sanitize this!
+                ts: firebase.database.ServerValue.TIMESTAMP
+            });
+            inp.value = "";
+        }
+
+        function sendEmoji(emoji) {
+            document.getElementById('chatInput').value += emoji;
+            document.getElementById('chatInput').focus();
+        }
+
+        function reportTyping() {
+            if(!currentMatchId) return;
+            db.ref(`matches/${currentMatchId}/typing/${currentUser.uid}`).set(true);
+            
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                db.ref(`matches/${currentMatchId}/typing/${currentUser.uid}`).remove();
+            }, 1000);
+        }
+
+        function renderTyping(snap) {
+            const data = snap.val() || {};
+            const oppId = Object.keys(data).find(id => id !== currentUser.uid);
+            const ind = document.getElementById('typingInd');
+            if(oppId) {
+                ind.classList.add('visible');
+            } else {
+                ind.classList.remove('visible');
+            }
+        }
+
+        // --- 7. UTILITIES & SETTINGS ---
+        function switchScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function selectAvatar(img, id) {
+            document.querySelectorAll('.avatar').forEach(a => a.style.border = '2px solid var(--border)');
+            img.style.border = '2px solid var(--primary)';
+            selectedAvatarUrl = img.src;
+        }
+
+        function setupBoard() {
+            const b = document.getElementById('gameBoard');
+            b.innerHTML = "";
+            for(let i=0; i<9; i++) {
+                const c = document.createElement('div');
+                c.className = 'cell';
+                c.onclick = () => makeMove(i);
+                b.appendChild(c);
+            }
+        }
+
+        function toggleSettings() {
+            const m = document.getElementById('modal-settings');
+            m.classList.toggle('hidden');
+        }
+
+        function toggleSound() {
+            isSoundOn = !isSoundOn;
+            document.getElementById('btnToggleSound').innerText = isSoundOn ? "ON" : "OFF";
+        }
+        function toggleVibration() {
+            isVibeOn = !isVibeOn;
+            document.getElementById('btnToggleVibe').innerText = isVibeOn ? "ON" : "OFF";
+        }
+
+        function setTheme(theme) {
+            document.documentElement.setAttribute('data-theme', theme);
+        }
+
+        function showToast(msg) {
+            const c = document.getElementById('toast-container');
+            const t = document.createElement('div');
+            t.className = 'toast';
+            t.innerText = msg;
+            c.appendChild(t);
+            setTimeout(() => t.remove(), 4000);
+        }
+
+        // --- 8. CANVAS PARTICLES (Visual Polish) ---
+        function initParticles() {
+            const canvas = document.getElementById('bg-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const particles = [];
+            for(let i=0; i<50; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    s: Math.random() * 2,
+                    v: Math.random() * 0.5
+                });
+            }
+
+            function animate() {
+                ctx.clearRect(0,0,canvas.width, canvas.height);
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
+                
+                particles.forEach(p => {
+                    p.y -= p.v;
+                    if(p.y < 0) p.y = canvas.height;
+                    ctx.globalAlpha = 0.2;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.s, 0, Math.PI*2);
+                    ctx.fill();
+                });
+                requestAnimationFrame(animate);
+            }
+            animate();
+            
+            window.onresize = () => {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            };
+        }
+    </script>
+</body>
+</html>
